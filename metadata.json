@@ -1,0 +1,6 @@
+{
+  "name": "NEXO Live Admin",
+  "description": "Admin control panel for managing NEXO Live users, hosts, agencies, coin economy, gifts, banners, moderation reports, KYC withdrawals, and platform settings.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

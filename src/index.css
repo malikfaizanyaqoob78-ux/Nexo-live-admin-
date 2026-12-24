@@ -1,0 +1,101 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Outfit", system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  --color-nexo-bg: #0c041e;
+  --color-nexo-sidebar: #120628;
+  --color-nexo-surface: #180a33;
+  --color-nexo-card: #1d0d3d;
+  --color-nexo-card-hover: #25114b;
+  --color-nexo-border: rgba(168, 85, 247, 0.18);
+  --color-nexo-border-bright: rgba(236, 72, 153, 0.42);
+  --color-nexo-pink: #ec4899;
+  --color-nexo-magenta: #f43f8e;
+  --color-nexo-violet: #8b5cf6;
+  --color-nexo-purple: #a855f7;
+  --color-nexo-gold: #f5b942;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+  background-color: #0c041e;
+  color: #f3effb;
+  font-family: "Plus Jakarta Sans", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Cosmic ambient background matching the NEXO Live design references */
+.nexo-canvas {
+  background-color: #0c041e;
+  background-image:
+    radial-gradient(60% 45% at 88% 4%, rgba(236, 72, 153, 0.22) 0%, rgba(139, 92, 246, 0.08) 45%, transparent 72%),
+    radial-gradient(50% 45% at 12% 18%, rgba(124, 58, 237, 0.2) 0%, transparent 65%),
+    radial-gradient(45% 40% at 62% 96%, rgba(168, 85, 247, 0.14) 0%, transparent 70%);
+}
+
+.nexo-login-bg {
+  background-color: #0b031d;
+  background-image:
+    radial-gradient(55% 45% at 84% 18%, rgba(244, 63, 142, 0.34) 0%, rgba(168, 85, 247, 0.12) 45%, transparent 72%),
+    radial-gradient(48% 48% at 12% 62%, rgba(139, 92, 246, 0.36) 0%, transparent 68%),
+    radial-gradient(40% 30% at 50% 85%, rgba(236, 72, 153, 0.2) 0%, transparent 70%);
+}
+
+.nexo-card {
+  background: linear-gradient(155deg, rgba(35, 16, 68, 0.88) 0%, rgba(21, 9, 44, 0.92) 100%);
+  border: 1px solid rgba(168, 85, 247, 0.2);
+}
+
+.nexo-card-kpi {
+  background:
+    radial-gradient(90% 100% at 90% 100%, rgba(236, 72, 153, 0.12) 0%, transparent 60%),
+    linear-gradient(155deg, rgba(38, 17, 74, 0.9) 0%, rgba(22, 9, 46, 0.95) 100%);
+  border: 1px solid rgba(168, 85, 247, 0.22);
+}
+
+.nexo-btn-primary {
+  background: linear-gradient(95deg, #ec4899 0%, #9333ea 100%);
+  color: #ffffff;
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), opacity 150ms ease, filter 150ms ease;
+}
+
+.nexo-btn-primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.nexo-btn-primary:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.nexo-nav-active {
+  background: linear-gradient(90deg, #ec4899 0%, #a855f7 100%);
+  box-shadow: 0 6px 20px -6px rgba(236, 72, 153, 0.55);
+}
+
+/* Custom subtle scrollbars for dark admin shell */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: #100626;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(168, 85, 247, 0.32);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(236, 72, 153, 0.5);
+}

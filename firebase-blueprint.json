@@ -1,0 +1,291 @@
+{
+  "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized administrator account permitted to access the NEXO Live Admin Panel.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "role": { "type": "string", "enum": ["super_admin", "admin", "moderator"] },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "active", "createdAt", "updatedAt"]
+    },
+    "PlatformUser": {
+      "title": "PlatformUser",
+      "description": "Registered user managed inside the NEXO Live Admin Panel.",
+      "type": "object",
+      "properties": {
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "handle": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "userCode": { "type": "string", "minLength": 3, "maxLength": 24, "pattern": "^[A-Z0-9\\-]+$" },
+        "deviceId": { "type": "string", "minLength": 3, "maxLength": 32, "pattern": "^[A-Z0-9\\-]+$" },
+        "level": { "type": "number" },
+        "coins": { "type": "number" },
+        "playsToday": { "type": "number" },
+        "viewsToday": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "banned", "device_banned"] },
+        "online": { "type": "boolean" },
+        "joinedDate": { "type": "string", "maxLength": 32 },
+        "avatarColor": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["displayName", "handle", "email", "userCode", "deviceId", "level", "coins", "playsToday", "viewsToday", "status", "online", "joinedDate", "avatarColor", "createdAt", "updatedAt"]
+    },
+    "Host": {
+      "title": "Host",
+      "description": "Live streaming host application and performance record.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "hostCode": { "type": "string", "minLength": 3, "maxLength": 24, "pattern": "^[A-Z0-9\\-]+$" },
+        "country": { "type": "string", "maxLength": 48 },
+        "countryFlag": { "type": "string", "maxLength": 8 },
+        "level": { "type": "number" },
+        "earnings": { "type": "number" },
+        "earningsDelta": { "type": "number" },
+        "isLive": { "type": "boolean" },
+        "watching": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "appliedDate": { "type": "string", "maxLength": 32 },
+        "avatarColor": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "hostCode", "country", "countryFlag", "level", "earnings", "earningsDelta", "isLive", "watching", "status", "appliedDate", "avatarColor", "createdAt", "updatedAt"]
+    },
+    "Agency": {
+      "title": "Agency",
+      "description": "Partner talent agency managing live hosts and commissions.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "handle": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "hostsCount": { "type": "number" },
+        "commissionPct": { "type": "number" },
+        "earnings": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "approved", "suspended"] },
+        "verified": { "type": "boolean" },
+        "accentColor": { "type": "string", "maxLength": 32 },
+        "initials": { "type": "string", "maxLength": 4 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "handle", "ownerName", "hostsCount", "commissionPct", "earnings", "status", "verified", "accentColor", "initials", "createdAt", "updatedAt"]
+    },
+    "CoinSeller": {
+      "title": "CoinSeller",
+      "description": "Authorized reseller distributing in-app coins.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "sellerCode": { "type": "string", "minLength": 3, "maxLength": 24, "pattern": "^[A-Z0-9\\-]+$" },
+        "country": { "type": "string", "maxLength": 48 },
+        "countryFlag": { "type": "string", "maxLength": 8 },
+        "coinsBalance": { "type": "number" },
+        "soldToday": { "type": "number" },
+        "soldDelta": { "type": "number" },
+        "rating": { "type": "number" },
+        "reviewsCount": { "type": "number" },
+        "verified": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["active", "pending", "banned"] },
+        "avatarColor": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "sellerCode", "country", "countryFlag", "coinsBalance", "soldToday", "soldDelta", "rating", "reviewsCount", "verified", "status", "avatarColor", "createdAt", "updatedAt"]
+    },
+    "Gift": {
+      "title": "Gift",
+      "description": "Virtual live-stream gift item with coin pricing, compressed base64 thumbnail, and optional small base64 video.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "category": { "type": "string", "enum": ["Love", "Luxury", "Effects", "Special", "Classic"] },
+        "coinPrice": { "type": "number" },
+        "active": { "type": "boolean" },
+        "imageUrl": { "type": "string", "maxLength": 500000 },
+        "videoUrl": { "type": "string", "maxLength": 720000 },
+        "artworkKey": { "type": "string", "enum": ["rose", "lion", "jet", "diamond", "galaxy", "crown", "custom"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "category", "coinPrice", "active", "imageUrl", "artworkKey", "createdAt", "updatedAt"]
+    },
+    "CoinPackage": {
+      "title": "CoinPackage",
+      "description": "Purchasable coin bundle or VIP package.",
+      "type": "object",
+      "properties": {
+        "tier": { "type": "string", "enum": ["starter", "popular", "best_value", "vip"] },
+        "badgeLabel": { "type": "string", "maxLength": 24 },
+        "coins": { "type": "number" },
+        "isUnlimited": { "type": "boolean" },
+        "priceUsd": { "type": "number" },
+        "comparePriceUsd": { "type": "number" },
+        "bonusPct": { "type": "number" },
+        "features": { "type": "array" },
+        "salesCount": { "type": "number" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tier", "badgeLabel", "coins", "isUnlimited", "priceUsd", "comparePriceUsd", "bonusPct", "features", "salesCount", "active", "createdAt", "updatedAt"]
+    },
+    "Banner": {
+      "title": "Banner",
+      "description": "Promotional banner displayed across NEXO Live.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "subtitle": { "type": "string", "maxLength": 80 },
+        "ctaLabel": { "type": "string", "maxLength": 24 },
+        "placement": { "type": "string", "maxLength": 60 },
+        "position": { "type": "string", "maxLength": 40 },
+        "impressions": { "type": "number" },
+        "clicks": { "type": "number" },
+        "active": { "type": "boolean" },
+        "theme": { "type": "string", "enum": ["events", "pk_battle", "rewards", "challenge"] },
+        "imageUrl": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "subtitle", "ctaLabel", "placement", "position", "impressions", "clicks", "active", "theme", "imageUrl", "createdAt", "updatedAt"]
+    },
+    "Report": {
+      "title": "Report",
+      "description": "User moderation report awaiting review.",
+      "type": "object",
+      "properties": {
+        "reportedUser": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "reportedHandle": { "type": "string", "maxLength": 40 },
+        "reportedCode": { "type": "string", "maxLength": 24 },
+        "reason": { "type": "string", "enum": ["Harassment", "Spam / Scam", "Inappropriate Content", "Hate Speech", "Impersonation"] },
+        "details": { "type": "string", "maxLength": 200 },
+        "reporterName": { "type": "string", "maxLength": 60 },
+        "reporterHandle": { "type": "string", "maxLength": 40 },
+        "dateLabel": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["pending", "under_review", "actioned", "dismissed"] },
+        "avatarColor": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reportedUser", "reportedHandle", "reportedCode", "reason", "details", "reporterName", "reporterHandle", "dateLabel", "status", "avatarColor", "createdAt", "updatedAt"]
+    },
+    "WithdrawRequest": {
+      "title": "WithdrawRequest",
+      "description": "Host/user payout withdrawal request and linked KYC review metadata.",
+      "type": "object",
+      "properties": {
+        "userName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "handle": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "userCode": { "type": "string", "maxLength": 24 },
+        "amountUsd": { "type": "number" },
+        "method": { "type": "string", "enum": ["PayPal", "Bank Transfer", "UPI", "Wise"] },
+        "kycStatus": { "type": "string", "enum": ["verified", "pending", "rejected"] },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "requestedDate": { "type": "string", "maxLength": 32 },
+        "dob": { "type": "string", "maxLength": 24 },
+        "country": { "type": "string", "maxLength": 48 },
+        "idType": { "type": "string", "maxLength": 40 },
+        "idNumberMasked": { "type": "string", "maxLength": 32 },
+        "selfieConfidence": { "type": "number" },
+        "avatarColor": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userName", "handle", "email", "userCode", "amountUsd", "method", "kycStatus", "status", "requestedDate", "dob", "country", "idType", "idNumberMasked", "selfieConfidence", "avatarColor", "createdAt", "updatedAt"]
+    },
+    "PlatformSettings": {
+      "title": "PlatformSettings",
+      "description": "Global platform configuration and maintenance controls.",
+      "type": "object",
+      "properties": {
+        "appName": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "adminEmail": { "type": "string", "format": "email", "maxLength": 160 },
+        "coinRatePerUsd": { "type": "number" },
+        "withdrawMinimumUsd": { "type": "number" },
+        "supportEmail": { "type": "string", "format": "email", "maxLength": 160 },
+        "timezone": { "type": "string", "maxLength": 48 },
+        "maintenanceMode": { "type": "boolean" },
+        "showMaintenanceNotice": { "type": "boolean" },
+        "maintenanceStart": { "type": "string", "maxLength": 40 },
+        "updatedBy": { "type": "string", "maxLength": 100 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["appName", "adminEmail", "coinRatePerUsd", "withdrawMinimumUsd", "supportEmail", "timezone", "maintenanceMode", "showMaintenanceNotice", "maintenanceStart", "updatedBy", "updatedAt"]
+    },
+    "AdminActivity": {
+      "title": "AdminActivity",
+      "description": "Audit log and notification item for admin actions.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 180 },
+        "category": { "type": "string", "enum": ["users", "hosts", "withdraw", "gifts", "settings", "reports"] },
+        "read": { "type": "boolean" },
+        "actorEmail": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "description", "category", "read", "actorEmail", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Authorized admin registry checked by Firestore security rules."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/PlatformUser" },
+      "description": "Registered platform users (PII strictly restricted to admins)."
+    },
+    "/hosts/{hostId}": {
+      "schema": { "$ref": "#/entities/Host" },
+      "description": "Host applications and live earnings."
+    },
+    "/agencies/{agencyId}": {
+      "schema": { "$ref": "#/entities/Agency" },
+      "description": "Agency partners, host counts, and commissions."
+    },
+    "/coinSellers/{sellerId}": {
+      "schema": { "$ref": "#/entities/CoinSeller" },
+      "description": "Authorized coin sellers and balances."
+    },
+    "/gifts/{giftId}": {
+      "schema": { "$ref": "#/entities/Gift" },
+      "description": "Virtual live-stream gift catalog."
+    },
+    "/coinPackages/{packageId}": {
+      "schema": { "$ref": "#/entities/CoinPackage" },
+      "description": "In-app coin bundles and VIP plans."
+    },
+    "/banners/{bannerId}": {
+      "schema": { "$ref": "#/entities/Banner" },
+      "description": "Promotional banners."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/Report" },
+      "description": "Moderation reports queue."
+    },
+    "/withdrawRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/WithdrawRequest" },
+      "description": "Withdrawal payout requests and KYC metadata (PII restricted to admins)."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/PlatformSettings" },
+      "description": "Global platform configuration (doc id: platform)."
+    },
+    "/activity/{eventId}": {
+      "schema": { "$ref": "#/entities/AdminActivity" },
+      "description": "Admin activity and notifications feed."
+    }
+  }
+}

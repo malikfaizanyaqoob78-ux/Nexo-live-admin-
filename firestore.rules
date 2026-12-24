@@ -1,0 +1,330 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Global Primitives ----------
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function isSignedIn() { return request.auth != null; }
+    function isVerified() { return isSignedIn() && request.auth.token.email_verified == true; }
+    function isValidId(id) { return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$'); }
+    function isStr(v, minLen, maxLen) { return v is string && v.size() >= minLen && v.size() <= maxLen; }
+    function isNum(v, minVal, maxVal) { return v is number && v >= minVal && v <= maxVal; }
+    function isEmail(v) { return isStr(v, 3, 160) && v.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$'); }
+    function isCode(v) { return isStr(v, 3, 24) && v.matches('^[A-Z0-9\\-]+$'); }
+    function isDeviceId(v) { return isStr(v, 3, 32) && v.matches('^[A-Z0-9\\-]+$'); }
+
+    function isBootstrapSuperAdmin() {
+      return isVerified() && request.auth.token.email is string && request.auth.token.email.lower() == 'malikfaizanyaqoob78@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrapSuperAdmin();
+    }
+
+    // ---------- Validation Blueprints ----------
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'active', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'active', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        isEmail(data.email) &&
+        isStr(data.displayName, 1, 80) &&
+        data.role in ['super_admin', 'admin', 'moderator'] &&
+        data.active is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPlatformUser(data) {
+      return data.keys().hasAll(['displayName', 'handle', 'email', 'userCode', 'deviceId', 'level', 'coins', 'playsToday', 'viewsToday', 'status', 'online', 'joinedDate', 'avatarColor', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['displayName', 'handle', 'email', 'userCode', 'deviceId', 'level', 'coins', 'playsToday', 'viewsToday', 'status', 'online', 'joinedDate', 'avatarColor', 'createdAt', 'updatedAt']) &&
+        isStr(data.displayName, 1, 60) &&
+        isStr(data.handle, 1, 40) &&
+        isEmail(data.email) &&
+        isCode(data.userCode) &&
+        isDeviceId(data.deviceId) &&
+        isNum(data.level, 1, 500) &&
+        isNum(data.coins, 0, 1000000000) &&
+        isNum(data.playsToday, 0, 1000000) &&
+        isNum(data.viewsToday, 0, 100000000) &&
+        data.status in ['active', 'banned', 'device_banned'] &&
+        data.online is bool &&
+        isStr(data.joinedDate, 1, 32) &&
+        isStr(data.avatarColor, 1, 32) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidHost(data) {
+      return data.keys().hasAll(['name', 'hostCode', 'country', 'countryFlag', 'level', 'earnings', 'earningsDelta', 'isLive', 'watching', 'status', 'appliedDate', 'avatarColor', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['name', 'hostCode', 'country', 'countryFlag', 'level', 'earnings', 'earningsDelta', 'isLive', 'watching', 'status', 'appliedDate', 'avatarColor', 'createdAt', 'updatedAt']) &&
+        isStr(data.name, 1, 60) &&
+        isCode(data.hostCode) &&
+        isStr(data.country, 1, 48) &&
+        isStr(data.countryFlag, 1, 8) &&
+        isNum(data.level, 1, 500) &&
+        isNum(data.earnings, 0, 100000000) &&
+        isNum(data.earningsDelta, -100, 1000) &&
+        data.isLive is bool &&
+        isNum(data.watching, 0, 10000000) &&
+        data.status in ['pending', 'approved', 'rejected'] &&
+        isStr(data.appliedDate, 1, 32) &&
+        isStr(data.avatarColor, 1, 32) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAgency(data) {
+      return data.keys().hasAll(['name', 'handle', 'ownerName', 'hostsCount', 'commissionPct', 'earnings', 'status', 'verified', 'accentColor', 'initials', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['name', 'handle', 'ownerName', 'hostsCount', 'commissionPct', 'earnings', 'status', 'verified', 'accentColor', 'initials', 'createdAt', 'updatedAt']) &&
+        isStr(data.name, 1, 60) &&
+        isStr(data.handle, 1, 40) &&
+        isStr(data.ownerName, 1, 60) &&
+        isNum(data.hostsCount, 0, 100000) &&
+        isNum(data.commissionPct, 0, 100) &&
+        isNum(data.earnings, 0, 1000000000) &&
+        data.status in ['pending', 'approved', 'suspended'] &&
+        data.verified is bool &&
+        isStr(data.accentColor, 1, 32) &&
+        isStr(data.initials, 1, 4) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCoinSeller(data) {
+      return data.keys().hasAll(['name', 'sellerCode', 'country', 'countryFlag', 'coinsBalance', 'soldToday', 'soldDelta', 'rating', 'reviewsCount', 'verified', 'status', 'avatarColor', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['name', 'sellerCode', 'country', 'countryFlag', 'coinsBalance', 'soldToday', 'soldDelta', 'rating', 'reviewsCount', 'verified', 'status', 'avatarColor', 'createdAt', 'updatedAt']) &&
+        isStr(data.name, 1, 60) &&
+        isCode(data.sellerCode) &&
+        isStr(data.country, 1, 48) &&
+        isStr(data.countryFlag, 1, 8) &&
+        isNum(data.coinsBalance, 0, 10000000000) &&
+        isNum(data.soldToday, 0, 1000000000) &&
+        isNum(data.soldDelta, -100, 1000) &&
+        isNum(data.rating, 0, 5) &&
+        isNum(data.reviewsCount, 0, 1000000) &&
+        data.verified is bool &&
+        data.status in ['active', 'pending', 'banned'] &&
+        isStr(data.avatarColor, 1, 32) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidGift(data) {
+      return data.keys().hasAll(['name', 'category', 'coinPrice', 'active', 'imageUrl', 'artworkKey', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['name', 'category', 'coinPrice', 'active', 'imageUrl', 'videoUrl', 'artworkKey', 'createdAt', 'updatedAt']) &&
+        isStr(data.name, 1, 40) &&
+        data.category in ['Love', 'Luxury', 'Effects', 'Special', 'Classic'] &&
+        isNum(data.coinPrice, 1, 10000000) &&
+        data.active is bool &&
+        isStr(data.imageUrl, 0, 500000) &&
+        (!('videoUrl' in data) || (isStr(data.videoUrl, 0, 720000) && data.imageUrl.size() + data.videoUrl.size() <= 850000)) &&
+        data.artworkKey in ['rose', 'lion', 'jet', 'diamond', 'galaxy', 'crown', 'custom'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCoinPackage(data) {
+      return data.keys().hasAll(['tier', 'badgeLabel', 'coins', 'isUnlimited', 'priceUsd', 'comparePriceUsd', 'bonusPct', 'features', 'salesCount', 'active', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['tier', 'badgeLabel', 'coins', 'isUnlimited', 'priceUsd', 'comparePriceUsd', 'bonusPct', 'features', 'salesCount', 'active', 'createdAt', 'updatedAt']) &&
+        data.tier in ['starter', 'popular', 'best_value', 'vip'] &&
+        isStr(data.badgeLabel, 1, 24) &&
+        isNum(data.coins, 0, 100000000) &&
+        data.isUnlimited is bool &&
+        isNum(data.priceUsd, 0.01, 100000) &&
+        isNum(data.comparePriceUsd, 0, 100000) &&
+        isNum(data.bonusPct, 0, 500) &&
+        data.features is list &&
+        data.features.size() <= 6 &&
+        (data.features.size() == 0 || data.features[0] is string) &&
+        isNum(data.salesCount, 0, 100000000) &&
+        data.active is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBanner(data) {
+      return data.keys().hasAll(['title', 'subtitle', 'ctaLabel', 'placement', 'position', 'impressions', 'clicks', 'active', 'theme', 'imageUrl', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['title', 'subtitle', 'ctaLabel', 'placement', 'position', 'impressions', 'clicks', 'active', 'theme', 'imageUrl', 'createdAt', 'updatedAt']) &&
+        isStr(data.title, 1, 60) &&
+        isStr(data.subtitle, 0, 80) &&
+        isStr(data.ctaLabel, 1, 24) &&
+        isStr(data.placement, 1, 60) &&
+        isStr(data.position, 1, 40) &&
+        isNum(data.impressions, 0, 1000000000) &&
+        isNum(data.clicks, 0, 1000000000) &&
+        data.active is bool &&
+        data.theme in ['events', 'pk_battle', 'rewards', 'challenge'] &&
+        isStr(data.imageUrl, 0, 300) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidReport(data) {
+      return data.keys().hasAll(['reportedUser', 'reportedHandle', 'reportedCode', 'reason', 'details', 'reporterName', 'reporterHandle', 'dateLabel', 'status', 'avatarColor', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['reportedUser', 'reportedHandle', 'reportedCode', 'reason', 'details', 'reporterName', 'reporterHandle', 'dateLabel', 'status', 'avatarColor', 'createdAt', 'updatedAt']) &&
+        isStr(data.reportedUser, 1, 60) &&
+        isStr(data.reportedHandle, 1, 40) &&
+        isStr(data.reportedCode, 1, 24) &&
+        data.reason in ['Harassment', 'Spam / Scam', 'Inappropriate Content', 'Hate Speech', 'Impersonation'] &&
+        isStr(data.details, 0, 200) &&
+        isStr(data.reporterName, 1, 60) &&
+        isStr(data.reporterHandle, 1, 40) &&
+        isStr(data.dateLabel, 1, 40) &&
+        data.status in ['pending', 'under_review', 'actioned', 'dismissed'] &&
+        isStr(data.avatarColor, 1, 32) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWithdrawRequest(data) {
+      return data.keys().hasAll(['userName', 'handle', 'email', 'userCode', 'amountUsd', 'method', 'kycStatus', 'status', 'requestedDate', 'dob', 'country', 'idType', 'idNumberMasked', 'selfieConfidence', 'avatarColor', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['userName', 'handle', 'email', 'userCode', 'amountUsd', 'method', 'kycStatus', 'status', 'requestedDate', 'dob', 'country', 'idType', 'idNumberMasked', 'selfieConfidence', 'avatarColor', 'createdAt', 'updatedAt']) &&
+        isStr(data.userName, 1, 60) &&
+        isStr(data.handle, 1, 40) &&
+        isEmail(data.email) &&
+        isStr(data.userCode, 1, 24) &&
+        isNum(data.amountUsd, 1, 1000000) &&
+        data.method in ['PayPal', 'Bank Transfer', 'UPI', 'Wise'] &&
+        data.kycStatus in ['verified', 'pending', 'rejected'] &&
+        data.status in ['pending', 'approved', 'rejected'] &&
+        isStr(data.requestedDate, 1, 32) &&
+        isStr(data.dob, 1, 24) &&
+        isStr(data.country, 1, 48) &&
+        isStr(data.idType, 1, 40) &&
+        isStr(data.idNumberMasked, 1, 32) &&
+        isNum(data.selfieConfidence, 0, 100) &&
+        isStr(data.avatarColor, 1, 32) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPlatformSettings(data) {
+      return data.keys().hasAll(['appName', 'adminEmail', 'coinRatePerUsd', 'withdrawMinimumUsd', 'supportEmail', 'timezone', 'maintenanceMode', 'showMaintenanceNotice', 'maintenanceStart', 'updatedBy', 'updatedAt']) &&
+        data.keys().hasOnly(['appName', 'adminEmail', 'coinRatePerUsd', 'withdrawMinimumUsd', 'supportEmail', 'timezone', 'maintenanceMode', 'showMaintenanceNotice', 'maintenanceStart', 'updatedBy', 'updatedAt']) &&
+        isStr(data.appName, 1, 30) &&
+        isEmail(data.adminEmail) &&
+        isNum(data.coinRatePerUsd, 1, 100000) &&
+        isNum(data.withdrawMinimumUsd, 1, 10000) &&
+        isEmail(data.supportEmail) &&
+        isStr(data.timezone, 1, 48) &&
+        data.maintenanceMode is bool &&
+        data.showMaintenanceNotice is bool &&
+        isStr(data.maintenanceStart, 1, 40) &&
+        isStr(data.updatedBy, 1, 100) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminActivity(data) {
+      return data.keys().hasAll(['title', 'description', 'category', 'read', 'actorEmail', 'createdAt']) &&
+        data.keys().hasOnly(['title', 'description', 'category', 'read', 'actorEmail', 'createdAt']) &&
+        isStr(data.title, 1, 80) &&
+        isStr(data.description, 0, 180) &&
+        data.category in ['users', 'hosts', 'withdraw', 'gifts', 'settings', 'reports'] &&
+        data.read is bool &&
+        isStr(data.actorEmail, 1, 160) &&
+        data.createdAt is timestamp;
+    }
+
+    // ---------- Collection Rules (Strict Admin-Only RBAC) ----------
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && isValidId(adminId) && (adminId == request.auth.uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && isValidId(adminId) && isValidAdminUser(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time && isAdmin() && incoming().uid == adminId;
+      allow update: if isSignedIn() && isValidId(adminId) && isValidAdminUser(incoming()) && incoming().uid == existing().uid && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'active', 'email', 'updatedAt']) && isAdmin();
+      allow delete: if isSignedIn() && isValidId(adminId) && isBootstrapSuperAdmin();
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && isValidId(userId) && isValidPlatformUser(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time && isAdmin();
+      allow update: if isSignedIn() && isValidId(userId) && isValidPlatformUser(incoming()) && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'handle', 'email', 'level', 'coins', 'playsToday', 'viewsToday', 'status', 'online', 'updatedAt']) && isAdmin();
+      allow delete: if isSignedIn() && isValidId(userId) && isAdmin();
+    }
+
+    match /hosts/{hostId} {
+      allow get: if isSignedIn() && isValidId(hostId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && isValidId(hostId) && isValidHost(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time && isAdmin();
+      allow update: if isSignedIn() && isValidId(hostId) && isValidHost(incoming()) && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'country', 'countryFlag', 'level', 'earnings', 'earningsDelta', 'isLive', 'watching', 'status', 'updatedAt']) && isAdmin();
+      allow delete: if isSignedIn() && isValidId(hostId) && isAdmin();
+    }
+
+    match /agencies/{agencyId} {
+      allow get: if isSignedIn() && isValidId(agencyId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && isValidId(agencyId) && isValidAgency(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time && isAdmin();
+      allow update: if isSignedIn() && isValidId(agencyId) && isValidAgency(incoming()) && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'handle', 'ownerName', 'hostsCount', 'commissionPct', 'earnings', 'status', 'verified', 'updatedAt']) && isAdmin();
+      allow delete: if isSignedIn() && isValidId(agencyId) && isAdmin();
+    }
+
+    match /coinSellers/{sellerId} {
+      allow get: if isSignedIn() && isValidId(sellerId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && isValidId(sellerId) && isValidCoinSeller(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time && isAdmin();
+      allow update: if isSignedIn() && isValidId(sellerId) && isValidCoinSeller(incoming()) && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'country', 'countryFlag', 'coinsBalance', 'soldToday', 'soldDelta', 'rating', 'reviewsCount', 'verified', 'status', 'updatedAt']) && isAdmin();
+      allow delete: if isSignedIn() && isValidId(sellerId) && isAdmin();
+    }
+
+    match /gifts/{giftId} {
+      allow get: if isValidId(giftId) && (isAdmin() || (resource != null && resource.data.active == true));
+      allow list: if isAdmin() || resource.data.active == true;
+      allow create: if isSignedIn() && isValidId(giftId) && isValidGift(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time && isAdmin();
+      allow update: if isSignedIn() && isValidId(giftId) && isValidGift(incoming()) && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'coinPrice', 'active', 'imageUrl', 'videoUrl', 'artworkKey', 'updatedAt']) && isAdmin();
+      allow delete: if isSignedIn() && isValidId(giftId) && isAdmin();
+    }
+
+    match /coinPackages/{packageId} {
+      allow get: if isValidId(packageId) && (isAdmin() || (resource != null && resource.data.active == true));
+      allow list: if isAdmin() || resource.data.active == true;
+      allow create: if isSignedIn() && isValidId(packageId) && isValidCoinPackage(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time && isAdmin();
+      allow update: if isSignedIn() && isValidId(packageId) && isValidCoinPackage(incoming()) && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['tier', 'badgeLabel', 'coins', 'isUnlimited', 'priceUsd', 'comparePriceUsd', 'bonusPct', 'features', 'salesCount', 'active', 'updatedAt']) && isAdmin();
+      allow delete: if isSignedIn() && isValidId(packageId) && isAdmin();
+    }
+
+    match /banners/{bannerId} {
+      allow get: if isValidId(bannerId) && (isAdmin() || (resource != null && resource.data.active == true));
+      allow list: if isAdmin() || resource.data.active == true;
+      allow create: if isSignedIn() && isValidId(bannerId) && isValidBanner(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time && isAdmin();
+      allow update: if isSignedIn() && isValidId(bannerId) && isValidBanner(incoming()) && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'subtitle', 'ctaLabel', 'placement', 'position', 'impressions', 'clicks', 'active', 'theme', 'imageUrl', 'updatedAt']) && isAdmin();
+      allow delete: if isSignedIn() && isValidId(bannerId) && isAdmin();
+    }
+
+    match /reports/{reportId} {
+      allow get: if isSignedIn() && isValidId(reportId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && isValidId(reportId) && isValidReport(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time && isAdmin();
+      allow update: if isSignedIn() && isValidId(reportId) && isValidReport(incoming()) && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'details', 'updatedAt']) && isAdmin();
+      allow delete: if isSignedIn() && isValidId(reportId) && isAdmin();
+    }
+
+    match /withdrawRequests/{requestId} {
+      allow get: if isSignedIn() && isValidId(requestId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && isValidId(requestId) && isValidWithdrawRequest(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time && isAdmin();
+      allow update: if isSignedIn() && isValidId(requestId) && isValidWithdrawRequest(incoming()) && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['kycStatus', 'status', 'selfieConfidence', 'updatedAt']) && isAdmin();
+      allow delete: if isSignedIn() && isValidId(requestId) && isAdmin();
+    }
+
+    match /settings/{settingId} {
+      allow get: if isSignedIn() && settingId == 'platform' && isAdmin();
+      allow list: if false;
+      allow create: if isSignedIn() && settingId == 'platform' && isValidPlatformSettings(incoming()) && incoming().updatedAt == request.time && isAdmin();
+      allow update: if isSignedIn() && settingId == 'platform' && isValidPlatformSettings(incoming()) && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['appName', 'adminEmail', 'coinRatePerUsd', 'withdrawMinimumUsd', 'supportEmail', 'timezone', 'maintenanceMode', 'showMaintenanceNotice', 'maintenanceStart', 'updatedBy', 'updatedAt']) && isAdmin();
+      allow delete: if false;
+    }
+
+    match /activity/{eventId} {
+      allow get: if isSignedIn() && isValidId(eventId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && isValidId(eventId) && isValidAdminActivity(incoming()) && incoming().createdAt == request.time && isAdmin();
+      allow update: if isSignedIn() && isValidId(eventId) && isValidAdminActivity(incoming()) && incoming().createdAt == existing().createdAt && incoming().diff(existing()).affectedKeys().hasOnly(['read']) && isAdmin();
+      allow delete: if isSignedIn() && isValidId(eventId) && isAdmin();
+    }
+  }
+}
