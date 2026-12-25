@@ -62,7 +62,7 @@ jobs:
           ./gradlew --version
           ./gradlew assembleDebug --no-daemon --stacktrace
 
-      - name: Prepare downloadable APK
+      - name: Prepare and verify downloadable APK
         run: |
           APK_SRC="android/app/build/outputs/apk/debug/app-debug.apk"
           if [ ! -f "$APK_SRC" ]; then
@@ -72,6 +72,16 @@ jobs:
           fi
           cp "$APK_SRC" NEXO-Live-Admin-debug.apk
           ls -lh NEXO-Live-Admin-debug.apk
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          BT_DIR="$(ls -1d "$SDK_DIR"/build-tools/* 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [ -n "$BT_DIR" ] && [ -x "$BT_DIR/apksigner" ]; then
+            echo "Verifying APK signatures with $BT_DIR/apksigner:"
+            "$BT_DIR/apksigner" verify --verbose NEXO-Live-Admin-debug.apk
+          fi
+          if [ -n "$BT_DIR" ] && [ -x "$BT_DIR/aapt" ]; then
+            echo "APK badging:"
+            "$BT_DIR/aapt" dump badging NEXO-Live-Admin-debug.apk | head -n 10
+          fi
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
