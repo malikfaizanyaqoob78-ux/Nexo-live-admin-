@@ -60,7 +60,7 @@ export default defineConfig(() => {
             groups: [
               {
                 name: 'react-vendor',
-                test: /node_modules[/\\](react|react-dom|scheduler)[/\\]/,
+                test: /node_modules[/\\](react|react-dom|react-is|scheduler)[/\\]/,
                 priority: 40,
               },
               {
