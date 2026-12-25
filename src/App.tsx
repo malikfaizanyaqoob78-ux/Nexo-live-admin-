@@ -1,11 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
-import { Coins, CheckCircle2, AlertCircle } from 'lucide-react';
+import { Coins, CheckCircle2, AlertCircle, Copy, ExternalLink, RefreshCw } from 'lucide-react';
 import {
   auth,
+  firebaseConfig,
   logoutAdmin,
   verifyAdminAccess,
 } from './lib/firebase';
+import { RECOMMENDED_FIRESTORE_RULES } from './lib/firestoreRulesText';
 import {
   DEFAULT_SETTINGS,
   clearAllFirestoreData,
@@ -57,6 +59,11 @@ const EMPTY_DATASET: AdminDataset = {
   settings: DEFAULT_SETTINGS,
 };
 
+function upsertById<T extends { id: string }>(items: T[], next: T, prepend = true): T[] {
+  const without = items.filter((item) => item.id !== next.id);
+  return prepend ? [next, ...without] : [...without, next];
+}
+
 function NexoAdminApp() {
   const [authReady, setAuthReady] = useState(false);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
@@ -70,6 +77,9 @@ function NexoAdminApp() {
   const [loadingData, setLoadingData] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [resettingAll, setResettingAll] = useState(false);
+  const [syncPermissionError, setSyncPermissionError] = useState(false);
+  const [copiedRules, setCopiedRules] = useState(false);
+  const [syncKey, setSyncKey] = useState(0);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   // Shared Add Coins modal state
@@ -96,10 +106,16 @@ function NexoAdminApp() {
       try {
         const result = await fetchAllAdminData();
         setData(result);
+        setSyncPermissionError(false);
         if (isManualRefresh) pushToast('Synced latest data from Firestore.');
       } catch (err) {
-        console.error(err);
-        pushToast('Could not load data. Verify Firestore rules are deployed.', 'error');
+        const msg = err instanceof Error ? err.message : '';
+        if (msg.includes('permission-denied') || msg.includes('Missing or insufficient permissions')) {
+          setSyncPermissionError(true);
+        } else {
+          console.error(err);
+          pushToast('Could not load data. Verify Firestore rules are published.', 'error');
+        }
       } finally {
         setLoadingData(false);
         setRefreshing(false);
@@ -142,19 +158,25 @@ function NexoAdminApp() {
   useEffect(() => {
     if (!authReady || !adminAllowed || !currentUser) return;
     setLoadingData(true);
+    setSyncPermissionError(false);
     const unsub = subscribeAdminCollections(
       (patch) => {
         setData((prev) => ({ ...prev, ...patch }));
+        setSyncPermissionError(false);
         setLoadingData(false);
       },
       (err) => {
-        console.error(err);
+        const code = (err as { code?: string })?.code || '';
         setLoadingData(false);
-        pushToast('Live sync error. Verify Firestore rules are deployed.', 'error');
+        if (code === 'permission-denied') {
+          setSyncPermissionError(true);
+          return;
+        }
+        pushToast('Live sync error. Check Firestore rules in Firebase Console.', 'error');
       }
     );
     return () => unsub();
-  }, [authReady, adminAllowed, currentUser, pushToast]);
+  }, [authReady, adminAllowed, currentUser, syncKey, pushToast]);
 
   const handleRecheckVerification = async () => {
     if (!auth.currentUser) return;
@@ -279,6 +301,64 @@ function NexoAdminApp() {
         pendingCounts={pendingCounts}
         maintenanceMode={data.settings.maintenanceMode}
       >
+        {syncPermissionError && (
+          <div
+            role="alert"
+            className="mb-5 rounded-2xl p-4 sm:p-5 bg-rose-950/55 border border-rose-400/45 text-rose-100 space-y-3"
+          >
+            <div className="flex items-start gap-3">
+              <AlertCircle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
+              <div className="min-w-0 space-y-1">
+                <p className="text-sm font-semibold text-white">
+                  Firestore Rules Needed for <span className="font-mono text-pink-300">{firebaseConfig.projectId}</span>
+                </p>
+                <p className="text-xs text-rose-100/85 leading-relaxed">
+                  Signed in as <span className="font-mono text-white">{currentUser.email}</span> (verified:{' '}
+                  <span className="font-mono text-white">{String(currentUser.emailVerified)}</span>), but Firestore returned{' '}
+                  <span className="font-mono text-rose-200">Missing or insufficient permissions</span>. Copy the rules below, paste them in{' '}
+                  <strong>Firebase Console → Firestore Database → Rules</strong>, click <strong>Publish</strong>, then click <strong>Retry Sync</strong>.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 pl-8">
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(RECOMMENDED_FIRESTORE_RULES);
+                    setCopiedRules(true);
+                    pushToast('Firestore rules copied to clipboard.');
+                    window.setTimeout(() => setCopiedRules(false), 2000);
+                  } catch {
+                    pushToast('Could not copy automatically. Check firestore.rules file.', 'error');
+                  }
+                }}
+                className="h-9 px-3.5 nexo-btn-primary inline-flex items-center gap-1.5 rounded-xl text-xs font-semibold cursor-pointer"
+              >
+                {copiedRules ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                {copiedRules ? 'Rules Copied' : 'Copy Firestore Rules'}
+              </button>
+              <a
+                href={`https://console.firebase.google.com/project/${firebaseConfig.projectId}/firestore/rules`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="h-9 px-3.5 inline-flex items-center gap-1.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/20 text-xs font-medium text-white"
+              >
+                Open Firestore Rules
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+              <button
+                type="button"
+                onClick={() => setSyncKey((k) => k + 1)}
+                className="h-9 px-3.5 inline-flex items-center gap-1.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/20 text-xs font-medium text-white cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                Retry Sync
+              </button>
+            </div>
+          </div>
+        )}
+
         {loadingData ? (
           <div className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
@@ -294,6 +374,7 @@ function NexoAdminApp() {
               <DashboardView
                 users={data.users}
                 hosts={data.hosts}
+                giftsCount={data.gifts.length}
                 totalRevenueUsd={totalRevenueUsd}
                 totalCoinsPool={totalCoinsPool}
                 globalSearch={globalSearch}
@@ -322,10 +403,10 @@ function NexoAdminApp() {
                 globalSearch={globalSearch}
                 onCreateUser={async (payload) => {
                   const id = await createDocumentRecord('users', payload, 'usr');
-                  setData((prev) => ({ ...prev, users: [{ id, ...payload }, ...prev.users] }));
+                  setData((prev) => ({ ...prev, users: upsertById(prev.users, { id, ...payload }) }));
                   pushToast(`User ${payload.displayName} created.`);
                   void logAdminActivity('User created', `Added ${payload.displayName} (${payload.email}).`, 'users').then((act) =>
-                    setData((prev) => ({ ...prev, activity: [act, ...prev.activity] }))
+                    setData((prev) => ({ ...prev, activity: upsertById(prev.activity, act) }))
                   );
                 }}
                 onUpdateUser={async (id, patch) => {
@@ -349,7 +430,7 @@ function NexoAdminApp() {
                 globalSearch={globalSearch}
                 onCreateHost={async (payload) => {
                   const id = await createDocumentRecord('hosts', payload, 'hst');
-                  setData((prev) => ({ ...prev, hosts: [{ id, ...payload }, ...prev.hosts] }));
+                  setData((prev) => ({ ...prev, hosts: upsertById(prev.hosts, { id, ...payload }) }));
                   pushToast(`Host ${payload.name} added.`);
                 }}
                 onUpdateHost={async (id, patch) => {
@@ -369,7 +450,7 @@ function NexoAdminApp() {
                 globalSearch={globalSearch}
                 onCreateAgency={async (payload) => {
                   const id = await createDocumentRecord('agencies', payload, 'ag');
-                  setData((prev) => ({ ...prev, agencies: [{ id, ...payload }, ...prev.agencies] }));
+                  setData((prev) => ({ ...prev, agencies: upsertById(prev.agencies, { id, ...payload }) }));
                   pushToast(`Agency ${payload.name} created.`);
                 }}
                 onUpdateAgency={async (id, patch) => {
@@ -391,7 +472,7 @@ function NexoAdminApp() {
                   const id = await createDocumentRecord('coinSellers', payload, 'cs');
                   setData((prev) => ({
                     ...prev,
-                    coinSellers: [{ id, ...payload }, ...prev.coinSellers],
+                    coinSellers: upsertById(prev.coinSellers, { id, ...payload }),
                   }));
                   pushToast(`Coin seller ${payload.name} added.`);
                 }}
@@ -417,7 +498,7 @@ function NexoAdminApp() {
                 onCreateGift={async (payload) => {
                   try {
                     const id = await createDocumentRecord('gifts', payload, 'gift');
-                    setData((prev) => ({ ...prev, gifts: [{ id, ...payload }, ...prev.gifts] }));
+                    setData((prev) => ({ ...prev, gifts: upsertById(prev.gifts, { id, ...payload }) }));
                     pushToast(`Gift "${payload.name}" saved.`);
                   } catch (err) {
                     const msg = err instanceof Error ? err.message : 'Failed to save gift.';
@@ -481,7 +562,7 @@ function NexoAdminApp() {
                   const id = await createDocumentRecord('coinPackages', payload, 'pkg');
                   setData((prev) => ({
                     ...prev,
-                    coinPackages: [...prev.coinPackages, { id, ...payload }],
+                    coinPackages: upsertById(prev.coinPackages, { id, ...payload }, false),
                   }));
                   pushToast(`Package "${payload.badgeLabel}" added.`);
                 }}
@@ -510,7 +591,7 @@ function NexoAdminApp() {
                 globalSearch={globalSearch}
                 onCreateBanner={async (payload) => {
                   const id = await createDocumentRecord('banners', payload, 'bnr');
-                  setData((prev) => ({ ...prev, banners: [{ id, ...payload }, ...prev.banners] }));
+                  setData((prev) => ({ ...prev, banners: upsertById(prev.banners, { id, ...payload }) }));
                   pushToast(`Banner "${payload.title}" created.`);
                 }}
                 onUpdateBanner={async (id, patch) => {

@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ImagePlus,
   Video,
@@ -10,7 +10,9 @@ import {
   CheckCircle2,
   Play,
   Square,
+  Maximize2,
   Gift,
+  FlaskConical,
 } from 'lucide-react';
 import type { GiftArtworkKey, GiftCategory, GiftRecord } from '../types/admin';
 import { GiftArtwork, ToggleSwitch } from '../components/SharedUI';
@@ -25,8 +27,8 @@ interface GiftsViewProps {
 
 // Keep combined payload safely under Firestore's 1 MiB document limit (no Firebase Storage).
 const MAX_THUMB_CHARS = 120_000;
-const MAX_VIDEO_FILE_BYTES = 500 * 1024; // 500 KB raw -> ~667 KB base64
-const MAX_VIDEO_CHARS = 700_000;
+const MAX_INPUT_VIDEO_BYTES = 15 * 1024 * 1024; // Accept up to 15 MB input (auto-compressed in browser)
+const MAX_VIDEO_CHARS = 700_000; // ~525 KB raw binary -> ~700 KB base64
 const MAX_COMBINED_MEDIA_CHARS = 820_000;
 
 function formatExactError(err: unknown): string {
@@ -123,22 +125,398 @@ async function compressThumbnailToBase64(file: File): Promise<string> {
   return out;
 }
 
-async function encodeSmallVideoToBase64(file: File): Promise<string> {
+function pickSupportedVideoMime(includeAudio = true): string {
+  if (typeof MediaRecorder === 'undefined') return '';
+  const candidates = includeAudio
+    ? [
+        'video/webm;codecs=vp9,opus',
+        'video/webm;codecs=vp8,opus',
+        'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
+        'video/webm;codecs=vp9',
+        'video/webm;codecs=vp8',
+        'video/webm',
+        'video/mp4',
+      ]
+    : [
+        'video/webm;codecs=vp9',
+        'video/webm;codecs=vp8',
+        'video/webm',
+        'video/mp4',
+      ];
+  for (const mime of candidates) {
+    try {
+      if (MediaRecorder.isTypeSupported(mime)) return mime;
+    } catch {
+      // Try next codec
+    }
+  }
+  return '';
+}
+
+function getAudioContextConstructor(): typeof AudioContext | null {
+  if (typeof window === 'undefined') return null;
+  const win = window as Window & { webkitAudioContext?: typeof AudioContext };
+  return window.AudioContext || win.webkitAudioContext || null;
+}
+
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Could not convert compressed video to base64.'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+function formatSize(bytes: number): string {
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+interface CompressionPass {
+  maxDim: number;
+  fps: number;
+  maxDurationSec: number;
+  videoBitsPerSecond: number;
+  audioBitsPerSecond: number;
+}
+
+async function runVideoCompressionPass(
+  objectUrl: string,
+  mimeType: string,
+  pass: CompressionPass,
+  passIndex: number,
+  totalPasses: number,
+  onProgress: (percent: number, label: string) => void
+): Promise<Blob> {
+  const video = document.createElement('video');
+  // Keep element unmuted so Web Audio API captures the real audio track.
+  // Audio is routed only to MediaStreamAudioDestinationNode (not speakers),
+  // so compression stays silent while keeping sound in the saved video.
+  video.muted = false;
+  video.volume = 1;
+  video.playsInline = true;
+  video.preload = 'auto';
+  video.src = objectUrl;
+
+  let videoStream: MediaStream | null = null;
+  let combinedStream: MediaStream | null = null;
+  let audioCtx: AudioContext | null = null;
+  let audioDest: MediaStreamAudioDestinationNode | null = null;
+  let audioSource: MediaElementAudioSourceNode | null = null;
+  let rafId: number | null = null;
+  let timerId: number | null = null;
+
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const onLoaded = () => {
+        cleanup();
+        resolve();
+      };
+      const onErr = () => {
+        cleanup();
+        reject(new Error('Could not decode this video format. Try MP4 (H.264) or WEBM.'));
+      };
+      const cleanup = () => {
+        video.removeEventListener('loadedmetadata', onLoaded);
+        video.removeEventListener('error', onErr);
+      };
+      video.addEventListener('loadedmetadata', onLoaded);
+      video.addEventListener('error', onErr);
+      video.load();
+    });
+
+    const srcW = Math.max(1, video.videoWidth || 320);
+    const srcH = Math.max(1, video.videoHeight || 240);
+    const scale = Math.min(1, pass.maxDim / Math.max(srcW, srcH));
+    // Ensure even pixel dimensions for codec compatibility
+    const outW = Math.max(2, Math.round((srcW * scale) / 2) * 2);
+    const outH = Math.max(2, Math.round((srcH * scale) / 2) * 2);
+
+    const rawDuration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : pass.maxDurationSec;
+    const effectiveDuration = Math.max(0.5, Math.min(rawDuration, pass.maxDurationSec));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = outW;
+    canvas.height = outH;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Canvas video compression is unavailable in this browser.');
+
+    const captureFn = (canvas as HTMLCanvasElement & { captureStream?: (fps?: number) => MediaStream }).captureStream;
+    if (typeof captureFn !== 'function') {
+      throw new Error('This browser does not support video capture compression. Try Chrome or Edge.');
+    }
+
+    videoStream = captureFn.call(canvas, pass.fps);
+    const tracks: MediaStreamTrack[] = [...videoStream.getVideoTracks()];
+
+    // Attach silent audio capture pipeline if supported in this browser
+    let hasAudioTrack = false;
+    const AudioCtx = getAudioContextConstructor();
+    if (AudioCtx && pass.audioBitsPerSecond > 0) {
+      try {
+        audioCtx = new AudioCtx();
+        if (audioCtx.state === 'suspended') {
+          await audioCtx.resume().catch(() => {});
+        }
+        audioSource = audioCtx.createMediaElementSource(video);
+        audioDest = audioCtx.createMediaStreamDestination();
+        audioSource.connect(audioDest);
+        const audioTracks = audioDest.stream.getAudioTracks();
+        if (audioTracks.length > 0) {
+          tracks.push(...audioTracks);
+          hasAudioTrack = true;
+        }
+      } catch {
+        // Fallback to video-only capture if audio routing fails
+        video.muted = true;
+        hasAudioTrack = false;
+        if (audioCtx) {
+          await audioCtx.close().catch(() => {});
+          audioCtx = null;
+        }
+        audioSource = null;
+        audioDest = null;
+      }
+    } else {
+      video.muted = true;
+    }
+
+    combinedStream = new MediaStream(tracks);
+
+    const createRecorder = (stream: MediaStream, preferAudio: boolean): MediaRecorder => {
+      const candidateMimes = [
+        mimeType,
+        pickSupportedVideoMime(preferAudio),
+        pickSupportedVideoMime(false),
+        '',
+      ].filter((m, idx, arr) => arr.indexOf(m) === idx);
+
+      let lastErr: unknown = null;
+      for (const candidate of candidateMimes) {
+        const opts: MediaRecorderOptions = {
+          videoBitsPerSecond: pass.videoBitsPerSecond,
+        };
+        if (preferAudio && pass.audioBitsPerSecond > 0) {
+          opts.audioBitsPerSecond = pass.audioBitsPerSecond;
+        }
+        if (candidate) opts.mimeType = candidate;
+        try {
+          return new MediaRecorder(stream, opts);
+        } catch (err) {
+          lastErr = err;
+        }
+      }
+      throw lastErr instanceof Error ? lastErr : new Error('MediaRecorder could not start for this video.');
+    };
+
+    const recorder = createRecorder(combinedStream, hasAudioTrack);
+    const chunks: BlobPart[] = [];
+
+    const donePromise = new Promise<Blob>((resolve, reject) => {
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+      };
+      recorder.onerror = () => reject(new Error('Video compression failed during recording.'));
+      recorder.onstop = () => {
+        const rawMime = recorder.mimeType || mimeType || 'video/webm';
+        const finalType = rawMime.split(';')[0] || 'video/webm';
+        resolve(new Blob(chunks, { type: finalType }));
+      };
+    });
+
+    video.currentTime = 0;
+    await new Promise<void>((resolve) => {
+      const onSeeked = () => {
+        video.removeEventListener('seeked', onSeeked);
+        resolve();
+      };
+      video.addEventListener('seeked', onSeeked);
+      window.setTimeout(resolve, 250);
+    });
+
+    ctx.drawImage(video, 0, 0, outW, outH);
+    recorder.start(100);
+    onProgress(5, `Compressing… pass ${passIndex + 1}/${totalPasses}`);
+
+    try {
+      await video.play();
+    } catch {
+      // Retry muted only if browser strictly blocks unmuted programmatic playback
+      video.muted = true;
+      await video.play().catch(() => {
+        throw new Error('Browser blocked video playback for compression. Please click Upload Video again.');
+      });
+    }
+
+    let stopped = false;
+    const stopRecording = () => {
+      if (stopped) return;
+      stopped = true;
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      if (timerId !== null) window.clearTimeout(timerId);
+      try {
+        video.pause();
+      } catch {
+        // ignore
+      }
+      if (recorder.state !== 'inactive') {
+        recorder.stop();
+      }
+    };
+
+    const drawTick = () => {
+      if (stopped) return;
+      ctx.drawImage(video, 0, 0, outW, outH);
+      const ratio = Math.min(1, video.currentTime / effectiveDuration);
+      const pct = Math.min(96, Math.max(5, Math.round(ratio * 100)));
+      onProgress(pct, `Compressing… ${pct}% (pass ${passIndex + 1}/${totalPasses})`);
+      if (video.ended || video.currentTime >= effectiveDuration) {
+        stopRecording();
+        return;
+      }
+      rafId = window.requestAnimationFrame(drawTick);
+    };
+
+    rafId = window.requestAnimationFrame(drawTick);
+    // Safety hard timeout so recording always finishes
+    timerId = window.setTimeout(stopRecording, Math.ceil(effectiveDuration * 1000) + 1500);
+
+    const blob = await donePromise;
+    onProgress(98, `Finishing… pass ${passIndex + 1}/${totalPasses}`);
+    return blob;
+  } finally {
+    if (rafId !== null) window.cancelAnimationFrame(rafId);
+    if (timerId !== null) window.clearTimeout(timerId);
+    if (combinedStream) {
+      combinedStream.getTracks().forEach((t) => t.stop());
+    }
+    if (videoStream) {
+      videoStream.getTracks().forEach((t) => t.stop());
+    }
+    if (audioDest) {
+      audioDest.stream.getTracks().forEach((t) => t.stop());
+    }
+    if (audioSource) {
+      try {
+        audioSource.disconnect();
+      } catch {
+        // ignore
+      }
+    }
+    if (audioCtx) {
+      void audioCtx.close().catch(() => {});
+    }
+    video.pause();
+    video.removeAttribute('src');
+    video.load();
+  }
+}
+
+async function compressVideoToBase64(
+  file: File,
+  maxBase64Chars: number,
+  onProgress: (percent: number, label: string) => void
+): Promise<{ dataUrl: string; originalBytes: number; compressedBytes: number }> {
   if (!file.type.startsWith('video/')) {
     throw new Error(`Invalid video file type "${file.type || 'unknown'}". Select MP4, WEBM, or MOV.`);
   }
-  if (file.size > MAX_VIDEO_FILE_BYTES) {
+  if (file.size > MAX_INPUT_VIDEO_BYTES) {
     throw new Error(
-      `Video file is ${(file.size / 1024).toFixed(0)} KB. Maximum allowed size for Firestore storage is 500 KB.`
+      `Video file is ${formatSize(file.size)}. Please choose a video up to 15 MB.`
     );
   }
-  const dataUrl = await readFileAsDataUrl(file);
-  if (dataUrl.length > MAX_VIDEO_CHARS) {
+
+  const maxRawBytes = Math.floor((maxBase64Chars * 0.72));
+  // If already small enough for Firestore, encode directly
+  if (file.size <= maxRawBytes) {
+    onProgress(70, 'Preparing video…');
+    const dataUrl = await readFileAsDataUrl(file);
+    if (dataUrl.length <= maxBase64Chars) {
+      onProgress(100, 'Ready');
+      return { dataUrl, originalBytes: file.size, compressedBytes: file.size };
+    }
+  }
+
+  const mimeType = pickSupportedVideoMime(true);
+  if (!mimeType && typeof MediaRecorder === 'undefined') {
     throw new Error(
-      `Encoded video is ${(dataUrl.length / 1024).toFixed(0)} KB base64 (limit: 700 KB). Please use a smaller clip.`
+      'Automatic video compression is not supported in this browser. Please use Chrome, Edge, or Firefox.'
     );
   }
-  return dataUrl;
+
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    // Adaptive bitrate target based on allowed Firestore budget, reserving room for audio track
+    const budgetBits = Math.max(120_000, maxRawBytes * 8);
+    const passes: CompressionPass[] = [
+      {
+        maxDim: 360,
+        fps: 20,
+        maxDurationSec: 8,
+        audioBitsPerSecond: 32_000,
+        videoBitsPerSecond: Math.max(80_000, Math.min(340_000, Math.round(budgetBits / 8.5) - 32_000)),
+      },
+      {
+        maxDim: 280,
+        fps: 15,
+        maxDurationSec: 6,
+        audioBitsPerSecond: 24_000,
+        videoBitsPerSecond: Math.max(64_000, Math.min(210_000, Math.round(budgetBits / 6.5) - 24_000)),
+      },
+      {
+        maxDim: 220,
+        fps: 12,
+        maxDurationSec: 5,
+        audioBitsPerSecond: 24_000,
+        videoBitsPerSecond: Math.max(50_000, Math.min(130_000, Math.round(budgetBits / 5.5) - 24_000)),
+      },
+      {
+        maxDim: 180,
+        fps: 10,
+        maxDurationSec: 4,
+        audioBitsPerSecond: 20_000,
+        videoBitsPerSecond: Math.max(40_000, Math.min(85_000, Math.round(budgetBits / 4.5) - 20_000)),
+      },
+    ];
+
+    let bestBlob: Blob | null = null;
+    for (let i = 0; i < passes.length; i++) {
+      const blob = await runVideoCompressionPass(
+        objectUrl,
+        mimeType,
+        passes[i],
+        i,
+        passes.length,
+        onProgress
+      );
+      if (!bestBlob || blob.size < bestBlob.size) {
+        bestBlob = blob;
+      }
+      if (blob.size > 0 && blob.size <= maxRawBytes) {
+        const dataUrl = await blobToDataUrl(blob);
+        if (dataUrl.length <= maxBase64Chars) {
+          onProgress(100, `Compressed ${formatSize(file.size)} → ${formatSize(blob.size)}`);
+          return { dataUrl, originalBytes: file.size, compressedBytes: blob.size };
+        }
+      }
+    }
+
+    if (bestBlob && bestBlob.size > 0) {
+      const dataUrl = await blobToDataUrl(bestBlob);
+      if (dataUrl.length <= maxBase64Chars) {
+        onProgress(100, `Compressed ${formatSize(file.size)} → ${formatSize(bestBlob.size)}`);
+        return { dataUrl, originalBytes: file.size, compressedBytes: bestBlob.size };
+      }
+      throw new Error(
+        `Even after 4 compression passes, video is ${formatSize(bestBlob.size)} (base64 ${Math.round(dataUrl.length / 1024)} KB, limit ${Math.round(maxBase64Chars / 1024)} KB). Try trimming to 3–5 seconds.`
+      );
+    }
+
+    throw new Error('Could not compress this video. Try a shorter MP4 or WEBM clip.');
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
 }
 
 export function GiftsView({
@@ -150,6 +528,7 @@ export function GiftsView({
 }: GiftsViewProps) {
   const thumbInputRef = useRef<HTMLInputElement | null>(null);
   const videoInputRef = useRef<HTMLInputElement | null>(null);
+  const fullscreenVideoRef = useRef<HTMLVideoElement | null>(null);
 
   const [editingGift, setEditingGift] = useState<GiftRecord | null>(null);
   const [giftName, setGiftName] = useState('');
@@ -159,10 +538,33 @@ export function GiftsView({
 
   const [busyThumb, setBusyThumb] = useState(false);
   const [busyVideo, setBusyVideo] = useState(false);
+  const [videoProgress, setVideoProgress] = useState(0);
+  const [videoStatus, setVideoStatus] = useState('');
+  const [videoCompressionNote, setVideoCompressionNote] = useState('');
   const [saving, setSaving] = useState(false);
+  const [testingSave, setTestingSave] = useState(false);
   const [errorText, setErrorText] = useState('');
   const [successText, setSuccessText] = useState('');
   const [playingGiftId, setPlayingGiftId] = useState<string | null>(null);
+  const [fullscreenGift, setFullscreenGift] = useState<GiftRecord | null>(null);
+
+  useEffect(() => {
+    if (!fullscreenGift) return;
+    const videoEl = fullscreenVideoRef.current;
+    if (videoEl) {
+      videoEl.muted = false;
+      videoEl.volume = 1;
+      videoEl.currentTime = 0;
+      void videoEl.play().catch(() => {
+        // Browser will allow playback after the user gesture inside controls
+      });
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setFullscreenGift(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [fullscreenGift]);
 
   const visibleGifts = useMemo(() => {
     const q = globalSearch.trim().toLowerCase();
@@ -176,6 +578,9 @@ export function GiftsView({
     setCoinPrice('100');
     setThumbnailData('');
     setVideoData('');
+    setVideoProgress(0);
+    setVideoStatus('');
+    setVideoCompressionNote('');
     setErrorText('');
     if (!keepSuccess) setSuccessText('');
     if (thumbInputRef.current) thumbInputRef.current.value = '';
@@ -207,16 +612,32 @@ export function GiftsView({
     if (!file) return;
     setErrorText('');
     setSuccessText('');
+    setVideoCompressionNote('');
     setBusyVideo(true);
+    setVideoProgress(2);
+    setVideoStatus(`Compressing ${formatSize(file.size)} video…`);
     try {
-      const encoded = await encodeSmallVideoToBase64(file);
-      if (thumbnailData.length + encoded.length > MAX_COMBINED_MEDIA_CHARS) {
-        throw new Error(
-          `Thumbnail + video combined size (${((thumbnailData.length + encoded.length) / 1024).toFixed(0)} KB) exceeds safe Firestore limit (820 KB). Use a smaller video.`
+      const remainingBudget = Math.min(
+        MAX_VIDEO_CHARS,
+        Math.max(200_000, MAX_COMBINED_MEDIA_CHARS - thumbnailData.length)
+      );
+      const result = await compressVideoToBase64(file, remainingBudget, (pct, label) => {
+        setVideoProgress(pct);
+        setVideoStatus(label);
+      });
+      setVideoData(result.dataUrl);
+      if (result.compressedBytes < result.originalBytes) {
+        setVideoCompressionNote(
+          `Compressed ${formatSize(result.originalBytes)} → ${formatSize(result.compressedBytes)} (base64: ${approxKbFromBase64(result.dataUrl)} KB)`
+        );
+      } else {
+        setVideoCompressionNote(
+          `Ready: ${formatSize(result.originalBytes)} (base64: ${approxKbFromBase64(result.dataUrl)} KB)`
         );
       }
-      setVideoData(encoded);
     } catch (err) {
+      setVideoProgress(0);
+      setVideoStatus('');
       setErrorText(formatExactError(err));
     } finally {
       setBusyVideo(false);
@@ -303,6 +724,45 @@ export function GiftsView({
       await onUpdateGift(gift.id, { active: nextActive });
     } catch (err) {
       setErrorText(formatExactError(err));
+    }
+  };
+
+  const handleTestAddGift = async () => {
+    setErrorText('');
+    setSuccessText('');
+    setTestingSave(true);
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = 96;
+      canvas.height = 96;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        const g = ctx.createLinearGradient(0, 0, 96, 96);
+        g.addColorStop(0, '#ec4899');
+        g.addColorStop(1, '#6d28d9');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, 96, 96);
+        ctx.fillStyle = '#fde68a';
+        ctx.beginPath();
+        ctx.arc(48, 48, 24, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      const thumb = canvas.toDataURL('image/jpeg', 0.7);
+      const testPayload: Omit<GiftRecord, 'id' | 'createdAt' | 'updatedAt'> = {
+        name: `Test Gift ${Math.floor(10 + Math.random() * 89)}`,
+        category: 'Special',
+        coinPrice: 100,
+        active: true,
+        imageUrl: thumb,
+        videoUrl: '',
+        artworkKey: 'custom',
+      };
+      await onCreateGift(testPayload);
+      setSuccessText(`Gift added — "${testPayload.name}" saved to Firestore.`);
+    } catch (err) {
+      setErrorText(formatExactError(err));
+    } finally {
+      setTestingSave(false);
     }
   };
 
@@ -427,56 +887,82 @@ export function GiftsView({
             </div>
           </div>
 
-          {/* Video Upload (Small file only) */}
-          <div className="rounded-xl border border-purple-400/25 bg-white/[0.03] p-4 flex items-center gap-4">
-            <div className="relative w-16 h-16 rounded-xl overflow-hidden border border-purple-400/30 bg-[#120627] shrink-0 flex items-center justify-center">
-              {videoData ? (
-                <>
-                  <video
-                    src={videoData}
-                    muted
-                    loop
-                    autoPlay
-                    playsInline
-                    className="w-full h-full object-cover"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setVideoData('')}
-                    aria-label="Remove video"
-                    className="absolute top-0.5 right-0.5 w-5 h-5 rounded-full bg-black/80 hover:bg-rose-600 text-white flex items-center justify-center cursor-pointer"
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
-                </>
-              ) : (
-                <Video className="w-6 h-6 text-purple-300/60" />
-              )}
+          {/* Video Upload (Auto-compresses 4-5 MB+ videos in browser) */}
+          <div className="rounded-xl border border-purple-400/25 bg-white/[0.03] p-4 space-y-3">
+            <div className="flex items-center gap-4">
+              <div className="relative w-16 h-16 rounded-xl overflow-hidden border border-purple-400/30 bg-[#120627] shrink-0 flex items-center justify-center">
+                {videoData ? (
+                  <>
+                    <video
+                      src={videoData}
+                      muted
+                      loop
+                      autoPlay
+                      playsInline
+                      className="w-full h-full object-cover"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVideoData('');
+                        setVideoProgress(0);
+                        setVideoStatus('');
+                        setVideoCompressionNote('');
+                      }}
+                      aria-label="Remove video"
+                      className="absolute top-0.5 right-0.5 w-5 h-5 rounded-full bg-black/80 hover:bg-rose-600 text-white flex items-center justify-center cursor-pointer"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </>
+                ) : (
+                  <Video className="w-6 h-6 text-purple-300/60" />
+                )}
+              </div>
+
+              <div className="min-w-0 flex-1">
+                <input
+                  ref={videoInputRef}
+                  type="file"
+                  accept="video/mp4,video/webm,video/quicktime"
+                  className="hidden"
+                  onChange={(e) => void handlePickVideo(e.target.files?.[0])}
+                />
+                <button
+                  type="button"
+                  onClick={() => videoInputRef.current?.click()}
+                  disabled={busyVideo || saving}
+                  className="h-9 px-3.5 inline-flex items-center gap-2 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 border border-violet-400/40 text-xs font-semibold text-violet-100 cursor-pointer disabled:opacity-50"
+                >
+                  <Video className="w-4 h-4 text-violet-300" />
+                  {busyVideo ? `Compressing… ${videoProgress}%` : 'Upload Video'}
+                </button>
+                <p className="text-[11px] text-purple-200/60 mt-1.5 truncate">
+                  {busyVideo
+                    ? videoStatus || `Compressing… ${videoProgress}%`
+                    : videoCompressionNote
+                    ? videoCompressionNote
+                    : videoData
+                    ? `Base64 video: ${approxKbFromBase64(videoData)} KB`
+                    : 'MP4 / WEBM / MOV (4–5 MB+ auto-compressed)'}
+                </p>
+              </div>
             </div>
 
-            <div className="min-w-0 flex-1">
-              <input
-                ref={videoInputRef}
-                type="file"
-                accept="video/mp4,video/webm,video/quicktime"
-                className="hidden"
-                onChange={(e) => void handlePickVideo(e.target.files?.[0])}
-              />
-              <button
-                type="button"
-                onClick={() => videoInputRef.current?.click()}
-                disabled={busyVideo || saving}
-                className="h-9 px-3.5 inline-flex items-center gap-2 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 border border-violet-400/40 text-xs font-semibold text-violet-100 cursor-pointer disabled:opacity-50"
-              >
-                <Video className="w-4 h-4 text-violet-300" />
-                {busyVideo ? 'Reading…' : 'Upload Video'}
-              </button>
-              <p className="text-[11px] text-purple-200/60 mt-1.5 truncate">
-                {videoData
-                  ? `Base64 video: ${approxKbFromBase64(videoData)} KB`
-                  : 'Small MP4 / WEBM only (max 500 KB)'}
-              </p>
-            </div>
+            {busyVideo && (
+              <div className="space-y-1">
+                <div className="w-full h-2 rounded-full bg-white/10 overflow-hidden">
+                  <div
+                    className="h-full bg-gradient-to-r from-pink-500 via-fuchsia-500 to-violet-500 transition-all duration-150"
+                    style={{ width: `${Math.max(4, Math.min(100, videoProgress))}%` }}
+                  />
+                </div>
+                <p className="text-[10px] text-purple-200/65 flex items-center justify-between">
+                  <span>Optimizing for Firestore…</span>
+                  <span className="font-mono text-pink-300">{videoProgress}%</span>
+                </p>
+              </div>
+            )}
           </div>
         </div>
 
@@ -528,10 +1014,19 @@ export function GiftsView({
         )}
 
         {/* Primary Save Gift Action */}
-        <div className="flex justify-end">
+        <div className="flex flex-wrap items-center justify-end gap-2.5">
+          <button
+            type="button"
+            onClick={() => void handleTestAddGift()}
+            disabled={testingSave || saving || busyThumb || busyVideo}
+            className="h-10 px-4 inline-flex items-center gap-2 rounded-xl bg-white/[0.06] hover:bg-white/12 border border-purple-400/30 text-xs font-semibold text-purple-100 cursor-pointer disabled:opacity-50"
+          >
+            <FlaskConical className="w-4 h-4 text-pink-300" />
+            {testingSave ? 'Testing…' : 'Test Add Gift'}
+          </button>
           <button
             type="submit"
-            disabled={saving || busyThumb || busyVideo}
+            disabled={saving || testingSave || busyThumb || busyVideo}
             className="h-10 px-6 nexo-btn-primary inline-flex items-center gap-2 rounded-xl text-sm font-semibold cursor-pointer disabled:opacity-50"
           >
             <Save className="w-4 h-4" />
@@ -566,9 +1061,18 @@ export function GiftsView({
                       <video
                         src={gift.videoUrl}
                         autoPlay
-                        loop
+                        muted={false}
                         controls
                         playsInline
+                        onLoadedMetadata={(e) => {
+                          e.currentTarget.muted = false;
+                          e.currentTarget.volume = 1;
+                        }}
+                        onPlay={(e) => {
+                          e.currentTarget.muted = false;
+                          e.currentTarget.volume = 1;
+                        }}
+                        onEnded={() => setPlayingGiftId(null)}
                         className="w-full h-full object-cover"
                       />
                     ) : (
@@ -580,23 +1084,37 @@ export function GiftsView({
                     )}
 
                     {hasVideo && (
-                      <button
-                        type="button"
-                        onClick={() => setPlayingGiftId(isPlaying ? null : gift.id)}
-                        className="absolute bottom-2.5 right-2.5 h-7 px-2.5 rounded-lg bg-black/75 hover:bg-pink-600/90 border border-white/20 text-[11px] font-medium text-white inline-flex items-center gap-1 cursor-pointer transition-colors"
-                      >
-                        {isPlaying ? (
-                          <>
-                            <Square className="w-3 h-3" />
-                            Stop
-                          </>
-                        ) : (
-                          <>
-                            <Play className="w-3 h-3" />
-                            Play Video
-                          </>
-                        )}
-                      </button>
+                      <div className="absolute bottom-2.5 right-2.5 flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setPlayingGiftId(isPlaying ? null : gift.id)}
+                          className="h-7 px-2.5 rounded-lg bg-black/75 hover:bg-pink-600/90 border border-white/20 text-[11px] font-medium text-white inline-flex items-center gap-1 cursor-pointer transition-colors"
+                        >
+                          {isPlaying ? (
+                            <>
+                              <Square className="w-3 h-3" />
+                              Stop
+                            </>
+                          ) : (
+                            <>
+                              <Play className="w-3 h-3" />
+                              Play Video
+                            </>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPlayingGiftId(null);
+                            setFullscreenGift(gift);
+                          }}
+                          aria-label={`Full screen ${gift.name}`}
+                          title="Preview full screen"
+                          className="h-7 w-7 rounded-lg bg-black/75 hover:bg-violet-600/90 border border-white/20 text-white inline-flex items-center justify-center cursor-pointer transition-colors"
+                        >
+                          <Maximize2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     )}
                   </div>
 
@@ -642,6 +1160,50 @@ export function GiftsView({
           </div>
         )}
       </div>
+
+      {/* Full Screen Gift Video Preview Overlay */}
+      {fullscreenGift && fullscreenGift.videoUrl && (
+        <div
+          className="fixed inset-0 z-50 bg-black/95 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${fullscreenGift.name} full screen preview`}
+          onClick={() => setFullscreenGift(null)}
+        >
+          <button
+            type="button"
+            onClick={() => setFullscreenGift(null)}
+            aria-label="Close full screen preview"
+            className="absolute top-4 right-4 z-10 w-10 h-10 rounded-full bg-white/15 hover:bg-pink-600 border border-white/25 text-white flex items-center justify-center cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+          <div className="relative max-w-full max-h-full flex flex-col items-center gap-3" onClick={(e) => e.stopPropagation()}>
+            <video
+              ref={fullscreenVideoRef}
+              src={fullscreenGift.videoUrl}
+              autoPlay
+              muted={false}
+              controls
+              playsInline
+              onLoadedMetadata={(e) => {
+                e.currentTarget.muted = false;
+                e.currentTarget.volume = 1;
+              }}
+              onPlay={(e) => {
+                e.currentTarget.muted = false;
+                e.currentTarget.volume = 1;
+              }}
+              onEnded={() => setFullscreenGift(null)}
+              className="max-w-[96vw] max-h-[84vh] rounded-2xl border border-pink-400/35 shadow-2xl bg-black"
+            />
+            <div className="text-center">
+              <p className="text-sm font-semibold text-white">{fullscreenGift.name}</p>
+              <p className="text-xs font-mono text-amber-300">{fullscreenGift.coinPrice.toLocaleString()} Coins</p>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

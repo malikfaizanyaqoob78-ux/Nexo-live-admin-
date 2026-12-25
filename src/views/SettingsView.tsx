@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { PlatformSettings } from '../types/admin';
 import { Modal, ToggleSwitch } from '../components/SharedUI';
+import { FirebaseConfigPanel } from '../components/FirebaseConfigPanel';
 import { BOOTSTRAP_SUPER_ADMIN_EMAIL, firebaseConfig } from '../lib/firebase';
 
 interface SettingsViewProps {
@@ -294,7 +295,7 @@ export function SettingsView({
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {[
             { key: 'project', label: 'Firebase Project ID', value: firebaseConfig.projectId },
-            { key: 'database', label: 'Firestore Database ID', value: firebaseConfig.firestoreDatabaseId },
+            { key: 'database', label: 'Firestore Database ID', value: firebaseConfig.firestoreDatabaseId || '(default)' },
           ].map((item) => (
             <div
               key={item.key}
@@ -315,6 +316,8 @@ export function SettingsView({
             </div>
           ))}
         </div>
+
+        <FirebaseConfigPanel />
 
         <div className="rounded-xl p-4 bg-[#100622] border border-purple-400/20 text-xs space-y-1.5">
           <p className="font-semibold text-pink-200">Public Read Collections (Active items sync live to your app):</p>

@@ -19,7 +19,7 @@ service cloud.firestore {
     function isDeviceId(v) { return isStr(v, 3, 32) && v.matches('^[A-Z0-9\\-]+$'); }
 
     function isBootstrapSuperAdmin() {
-      return isVerified() && request.auth.token.email is string && request.auth.token.email.lower() == 'malikfaizanyaqoob78@gmail.com';
+      return isVerified() && request.auth.token.email is string && request.auth.token.email.lower() == 'malikyaqoobnaiz7@gmail.com';
     }
 
     function isAdmin() {

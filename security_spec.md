@@ -2,7 +2,7 @@
 
 ## 1. Data Invariants
 1. **Strict Admin-Only Gate**: Every read, list, create, update, and delete on all 12 collections (`/admins`, `/users`, `/hosts`, `/agencies`, `/coinSellers`, `/gifts`, `/coinPackages`, `/banners`, `/reports`, `/withdrawRequests`, `/settings`, `/activity`) requires `isAdmin()`.
-2. **Verified Admin Identity**: `isAdmin()` requires `request.auth != null && request.auth.token.email_verified == true` AND matching the sole authorized Super Admin email (`malikfaizanyaqoob78@gmail.com`).
+2. **Verified Admin Identity**: `isAdmin()` requires `request.auth != null && request.auth.token.email_verified == true` AND matching the sole authorized Super Admin email (`malikyaqoobnaiz7@gmail.com`).
 3. **No Privilege Escalation / Self-Registration**: Unauthenticated or non-admin users cannot read `/admins` or create their own `/admins/{uid}` document.
 4. **PII Isolation**: `/users` (emails, device IDs) and `/withdrawRequests` (emails, DOB, masked ID numbers) are completely inaccessible to non-admin accounts.
 5. **Strict Schema Keys & Sizes**: Every write validates required & allowed keys (`hasAll` + `hasOnly` on create, `affectedKeys().hasOnly(...)` on update), strict types, numeric bounds, enums, and `.size()` caps on every string and array.
@@ -13,7 +13,7 @@
 ## 2. The "Dirty Dozen" Attack Payloads (All Must Return `PERMISSION_DENIED`)
 1. Unauthenticated `list` on `/users`
 2. Authenticated non-admin Google user `get` on `/withdrawRequests/wd-1`
-3. Email spoof: `email == "malikfaizanyaqoob78@gmail.com"` with `email_verified == false` attempting `list` on `/users`
+3. Email spoof: `email == "malikyaqoobnaiz7@gmail.com"` with `email_verified == false` attempting `list` on `/users`
 4. Non-admin attempting `create` on `/admins/{ownUid}` with `{ role: "super_admin", active: true }`
 5. Admin attempting `create` on `/gifts/bad gift id!!` (invalid path ID regex)
 6. Admin attempting `create` on `/users/u-1` with extra ghost field `{ isSuperAdmin: true }`

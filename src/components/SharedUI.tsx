@@ -1,13 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { X, ArrowUpRight, ArrowDownRight, Sparkles } from 'lucide-react';
 import type { BannerTheme, GiftArtworkKey } from '../types/admin';
-import {
-  GIFT_ROSE_IMG,
-  GIFT_LION_IMG,
-  GIFT_JET_IMG,
-  GIFT_CROWN_IMG,
-  BANNER_PK_IMG,
-} from '../lib/dataService';
 
 export function NexoLogo({ compact = false }: { compact?: boolean }) {
   return (
@@ -242,15 +235,11 @@ export function EmptyCollectionState({
   description,
   primaryLabel,
   onPrimary,
-  onSeed,
-  seeding,
 }: {
   title: string;
   description: string;
   primaryLabel: string;
   onPrimary: () => void;
-  onSeed?: () => void;
-  seeding?: boolean;
 }) {
   return (
     <div className="nexo-card rounded-2xl p-10 text-center">
@@ -267,16 +256,6 @@ export function EmptyCollectionState({
         >
           {primaryLabel}
         </button>
-        {onSeed && (
-          <button
-            type="button"
-            onClick={onSeed}
-            disabled={seeding}
-            className="px-4 py-2 rounded-xl text-sm font-medium bg-white/5 hover:bg-white/10 border border-purple-400/25 text-purple-100 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
-          >
-            {seeding ? 'Loading Sample Data…' : 'Load Sample Data'}
-          </button>
-        )}
       </div>
     </div>
   );
@@ -297,17 +276,7 @@ export function GiftArtwork({
     setImgFailed(false);
   }, [imageUrl, artworkKey]);
 
-  const builtInSrc =
-    imageUrl ||
-    (artworkKey === 'rose'
-      ? GIFT_ROSE_IMG
-      : artworkKey === 'lion'
-      ? GIFT_LION_IMG
-      : artworkKey === 'jet'
-      ? GIFT_JET_IMG
-      : artworkKey === 'crown'
-      ? GIFT_CROWN_IMG
-      : '');
+  const builtInSrc = imageUrl || '';
 
   if (builtInSrc && !imgFailed) {
     return (
@@ -391,7 +360,7 @@ export function BannerVisual({
 }) {
   const [imgFailed, setImgFailed] = useState(false);
 
-  const src = imageUrl || (theme === 'pk_battle' ? BANNER_PK_IMG : '');
+  const src = imageUrl || '';
   const gradientBg = {
     events: 'linear-gradient(115deg, #2e1065 0%, #9333ea 45%, #ec4899 100%)',
     pk_battle: 'linear-gradient(115deg, #1e1b4b 0%, #6d28d9 48%, #db2777 100%)',

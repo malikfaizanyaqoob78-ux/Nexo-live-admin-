@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   Users,
+  Gift,
   Video,
   DollarSign,
   Coins,
@@ -30,6 +31,7 @@ type RangeKey = '7D' | '30D' | '90D' | '12M';
 interface DashboardViewProps {
   users: PlatformUser[];
   hosts: HostRecord[];
+  giftsCount: number;
   totalRevenueUsd: number;
   totalCoinsPool: number;
   globalSearch: string;
@@ -42,6 +44,7 @@ interface DashboardViewProps {
 export function DashboardView({
   users,
   hosts,
+  giftsCount,
   totalRevenueUsd,
   totalCoinsPool,
   globalSearch,
@@ -99,12 +102,18 @@ export function DashboardView({
   return (
     <div className="space-y-6">
       {/* Real KPI row (strictly starts at 0 when Firestore is empty) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
         <KpiCard
           label="Total Users"
           value={users.length.toLocaleString()}
           tone="pink"
           icon={<Users className="w-5 h-5" />}
+        />
+        <KpiCard
+          label="Gifts"
+          value={giftsCount.toLocaleString()}
+          tone="rose"
+          icon={<Gift className="w-5 h-5" />}
         />
         <KpiCard
           label="Live Rooms"

@@ -1,12 +1,11 @@
 {
-  "projectId": "gen-lang-client-0171576371",
-  "appId": "1:476313021019:web:0101ea1353b3c15bde6d7e",
-  "apiKey": "AIzaSyAwUowt720f9-hjpC7GDTeHFCd8ujO-qWU",
-  "authDomain": "gen-lang-client-0171576371.firebaseapp.com",
-  "firestoreDatabaseId": "ai-studio-126c7c01-8e43-44ed-8f3e-0061b656a362",
-  "storageBucket": "gen-lang-client-0171576371.firebasestorage.app",
-  "messagingSenderId": "476313021019",
-  "measurementId": "",
-  "oAuthClientId": "476313021019-aipiv6nchkg61b87vdgmlnefcqbalmn0.apps.googleusercontent.com",
-  "recaptchaSiteKey": ""
+  "projectId": "nexo-live-22916",
+  "appId": "1:723880267639:web:a9e0c6cfd5b58a22a65b72",
+  "apiKey": "AIzaSyBjhw_vjPMdOxctWpxEmsInoCfzpZ2-OSY",
+  "authDomain": "nexo-live-22916.firebaseapp.com",
+  "databaseURL": "https://nexo-live-22916-default-rtdb.firebaseio.com",
+  "firestoreDatabaseId": "(default)",
+  "storageBucket": "nexo-live-22916.firebasestorage.app",
+  "messagingSenderId": "723880267639",
+  "measurementId": "G-3LN4TJ2J3K"
 }

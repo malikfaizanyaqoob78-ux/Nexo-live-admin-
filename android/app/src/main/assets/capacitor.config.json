@@ -1,0 +1,12 @@
+{
+	"appId": "com.nexolive.admin",
+	"appName": "NEXO Live Admin",
+	"webDir": "dist",
+	"server": {
+		"androidScheme": "https"
+	},
+	"android": {
+		"allowMixedContent": false,
+		"backgroundColor": "#120627"
+	}
+}

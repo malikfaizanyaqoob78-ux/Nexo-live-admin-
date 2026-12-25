@@ -12,7 +12,6 @@ import {
 } from 'lucide-react';
 import type { CoinPackageRecord, PackageTier } from '../types/admin';
 import { EmptyCollectionState, KpiCard, Modal, ToggleSwitch } from '../components/SharedUI';
-import { PKG_COINS_IMG } from '../lib/dataService';
 
 interface CoinPackagesViewProps {
   packages: CoinPackageRecord[];
@@ -183,21 +182,16 @@ export function CoinPackagesView({
                   </div>
                 </div>
 
-                {/* Package Coin Stack Artwork */}
+                {/* Package Coin Emblem Header */}
                 <div className="px-4">
-                  <div className="relative h-32 rounded-xl overflow-hidden border border-white/10 bg-[#120628]">
-                    <img
-                      src={PKG_COINS_IMG}
-                      alt={`${pkg.badgeLabel} coins`}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
-                    />
+                  <div className="relative h-28 rounded-xl overflow-hidden border border-white/10 bg-gradient-to-br from-amber-500/15 via-[#1c0a3a] to-pink-500/15 flex flex-col items-center justify-center gap-1.5">
+                    <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-300 via-amber-400 to-orange-500 flex items-center justify-center shadow-[0_0_24px_-4px_rgba(245,185,66,0.6)]">
+                      <Coins className="w-6 h-6 text-[#2a0c4e]" />
+                    </div>
                     {isVip && (
-                      <div className="absolute inset-0 bg-gradient-to-t from-[#1a0734]/80 via-transparent to-amber-500/15 flex items-end justify-center pb-2">
-                        <span className="text-xs font-bold tracking-widest text-amber-200 uppercase drop-shadow">
-                          VIP Exclusive
-                        </span>
-                      </div>
+                      <span className="text-[10px] font-bold tracking-widest text-amber-200 uppercase">
+                        VIP Exclusive
+                      </span>
                     )}
                   </div>
                 </div>
