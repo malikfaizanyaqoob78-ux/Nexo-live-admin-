@@ -1,0 +1,24 @@
+{
+  "name": "NEXO Live Admin",
+  "short_name": "NEXO Admin",
+  "description": "Admin control panel for managing NEXO Live users, hosts, agencies, coin economy, gifts, banners, moderation reports, KYC withdrawals, and platform settings.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#120627",
+  "theme_color": "#120627",
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

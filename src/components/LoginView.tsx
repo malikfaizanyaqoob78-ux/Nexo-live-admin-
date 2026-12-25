@@ -12,7 +12,7 @@ import {
   logoutAdmin,
 } from '../lib/firebase';
 
-const NEXO_LOGO_SRC = '/assets/aistudio/NEXO_Live______67c03e9d.webp';
+const NEXO_LOGO_SRC = `${import.meta.env.BASE_URL}assets/aistudio/NEXO_Live______67c03e9d.webp`;
 
 interface LoginViewProps {
   blockedUser: User | null;
