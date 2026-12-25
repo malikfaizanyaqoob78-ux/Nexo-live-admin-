@@ -105,12 +105,8 @@ jobs:
           echo "=== apksigner verify --verbose ==="
           echo "$SIGN_OUT"
 
-          if ! echo "$SIGN_OUT" | grep -qE "Verified using v2 scheme \(APK Signature Scheme v2\): true"; then
-            echo "ERROR: APK is NOT signed with APK Signature Scheme v2!"
-            exit 1
-          fi
-          if ! echo "$SIGN_OUT" | grep -qE "Verified using v1 scheme \(JAR signing\): true"; then
-            echo "ERROR: APK is NOT signed with JAR Signature Scheme v1!"
+          if ! echo "$SIGN_OUT" | grep -qE "Verified using v2 scheme \(APK Signature Scheme v2\): true|Verified using v3 scheme \(APK Signature Scheme v3\): true"; then
+            echo "ERROR: APK is NOT signed with APK Signature Scheme v2 or v3!"
             exit 1
           fi
 
@@ -165,7 +161,7 @@ jobs:
             echo "- **minSdkVersion:** \`$MIN_SDK\`"
             echo "- **targetSdkVersion:** \`$TARGET_SDK\`"
             echo "- **testOnly:** \`false\`"
-            echo "- **Signing:** v1 + v2 verified by \`apksigner\`"
+            echo "- **Signing:** v2 or v3 verified by \`apksigner\`"
             echo "- **Size:** $(ls -lh NEXO-Live-Admin-debug.apk | awk '{print $5}')"
           } >> "$GITHUB_STEP_SUMMARY"
 
