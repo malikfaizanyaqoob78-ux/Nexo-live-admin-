@@ -1,4 +1,4 @@
-package com.nexolive.admin;
+package com.nexolive.admin2;
 
 import android.os.Bundle;
 import android.webkit.WebSettings;
