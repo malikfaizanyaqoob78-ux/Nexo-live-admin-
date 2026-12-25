@@ -62,26 +62,112 @@ jobs:
           ./gradlew --version
           ./gradlew assembleDebug --no-daemon --stacktrace
 
-      - name: Prepare and verify downloadable APK
+      - name: Prepare and strictly verify downloadable APK
         run: |
+          set -euo pipefail
           APK_SRC="android/app/build/outputs/apk/debug/app-debug.apk"
           if [ ! -f "$APK_SRC" ]; then
             echo "ERROR: Expected APK not found at $APK_SRC"
             find android/app/build/outputs -maxdepth 4 -type f || true
             exit 1
           fi
+
           cp "$APK_SRC" NEXO-Live-Admin-debug.apk
           ls -lh NEXO-Live-Admin-debug.apk
+
           SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           BT_DIR="$(ls -1d "$SDK_DIR"/build-tools/* 2>/dev/null | sort -V | tail -n 1 || true)"
-          if [ -n "$BT_DIR" ] && [ -x "$BT_DIR/apksigner" ]; then
-            echo "Verifying APK signatures with $BT_DIR/apksigner:"
-            "$BT_DIR/apksigner" verify --verbose NEXO-Live-Admin-debug.apk
+          if [ -z "$BT_DIR" ]; then
+            echo "ERROR: Android build-tools directory not found under $SDK_DIR/build-tools"
+            exit 1
           fi
-          if [ -n "$BT_DIR" ] && [ -x "$BT_DIR/aapt" ]; then
-            echo "APK badging:"
-            "$BT_DIR/aapt" dump badging NEXO-Live-Admin-debug.apk | head -n 10
+          echo "Using build-tools: $BT_DIR"
+
+          APKSIGNER="$BT_DIR/apksigner"
+          AAPT="$BT_DIR/aapt"
+          ZIPALIGN="$BT_DIR/zipalign"
+
+          if [ ! -x "$APKSIGNER" ]; then
+            echo "ERROR: apksigner not found at $APKSIGNER"
+            exit 1
           fi
+          if [ ! -x "$AAPT" ]; then
+            echo "ERROR: aapt not found at $AAPT"
+            exit 1
+          fi
+
+          # 1. Verify APK signature (fails if unsigned or tampered)
+          SIGN_OUT="$("$APKSIGNER" verify --verbose --print-certs NEXO-Live-Admin-debug.apk 2>&1)" || {
+            echo "ERROR: apksigner verify FAILED:"
+            echo "$SIGN_OUT"
+            exit 1
+          }
+          echo "=== apksigner verify --verbose ==="
+          echo "$SIGN_OUT"
+
+          if ! echo "$SIGN_OUT" | grep -qE "Verified using v2 scheme \(APK Signature Scheme v2\): true"; then
+            echo "ERROR: APK is NOT signed with APK Signature Scheme v2!"
+            exit 1
+          fi
+          if ! echo "$SIGN_OUT" | grep -qE "Verified using v1 scheme \(JAR signing\): true"; then
+            echo "ERROR: APK is NOT signed with JAR Signature Scheme v1!"
+            exit 1
+          fi
+
+          # 2. Check APK badging (package, versionCode, minSdk, targetSdk, native libs)
+          BADGING="$("$AAPT" dump badging NEXO-Live-Admin-debug.apk 2>&1)" || {
+            echo "ERROR: aapt dump badging FAILED:"
+            echo "$BADGING"
+            exit 1
+          }
+          echo "=== aapt dump badging ==="
+          echo "$BADGING"
+
+          PKG_NAME="$(echo "$BADGING" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -n 1)"
+          VER_CODE="$(echo "$BADGING" | sed -n "s/.*versionCode='\([^']*\)'.*/\1/p" | head -n 1)"
+          MIN_SDK="$(echo "$BADGING" | sed -n "s/^sdkVersion:'\([^']*\)'.*/\1/p" | head -n 1)"
+          TARGET_SDK="$(echo "$BADGING" | sed -n "s/^targetSdkVersion:'\([^']*\)'.*/\1/p" | head -n 1)"
+
+          if [ "$PKG_NAME" != "com.nexolive.admin2" ]; then
+            echo "ERROR: Expected package com.nexolive.admin2, got '${PKG_NAME:-empty}'"
+            exit 1
+          fi
+          if [ -z "$MIN_SDK" ] || ! [ "$MIN_SDK" -eq "$MIN_SDK" ] 2>/dev/null || [ "$MIN_SDK" -gt 24 ]; then
+            echo "ERROR: minSdkVersion too high or missing: '${MIN_SDK:-empty}' (must be <= 24)"
+            exit 1
+          fi
+
+          # 3. Fail if android:testOnly is true in manifest or badging
+          XMLTREE="$("$AAPT" dump xmltree NEXO-Live-Admin-debug.apk AndroidManifest.xml 2>&1)"
+          if echo "$BADGING" | grep -qiE "testOnly"; then
+            echo "ERROR: APK badging marks app as testOnly!"
+            exit 1
+          fi
+          if echo "$XMLTREE" | grep -i "android:testOnly" | grep -qiE "\)0xffffffff(\b|$)|\)0x0*1(\b|$)|=true\b"; then
+            echo "ERROR: AndroidManifest.xml has android:testOnly=true!"
+            echo "$XMLTREE" | grep -n -i "android:testOnly" || true
+            exit 1
+          fi
+
+          # 4. Verify 4-byte zipalign
+          if [ -x "$ZIPALIGN" ]; then
+            "$ZIPALIGN" -c 4 NEXO-Live-Admin-debug.apk || {
+              echo "ERROR: APK failed zipalign -c 4 check!"
+              exit 1
+            }
+          fi
+
+          # Write summary for easy inspection in GitHub Actions UI
+          {
+            echo "### NEXO Live Admin APK Verification PASSED"
+            echo "- **Package:** \`$PKG_NAME\`"
+            echo "- **versionCode:** \`$VER_CODE\`"
+            echo "- **minSdkVersion:** \`$MIN_SDK\`"
+            echo "- **targetSdkVersion:** \`$TARGET_SDK\`"
+            echo "- **testOnly:** \`false\`"
+            echo "- **Signing:** v1 + v2 verified by \`apksigner\`"
+            echo "- **Size:** $(ls -lh NEXO-Live-Admin-debug.apk | awk '{print $5}')"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
