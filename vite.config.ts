@@ -51,6 +51,38 @@ export default defineConfig(() => {
         '@': path.resolve(rootDir, '.'),
       },
     },
+    build: {
+      chunkSizeWarningLimit: 1000,
+      rolldownOptions: {
+        output: {
+          strictExecutionOrder: true,
+          codeSplitting: {
+            groups: [
+              {
+                name: 'react-vendor',
+                test: /node_modules[/\\](react|react-dom|scheduler)[/\\]/,
+                priority: 40,
+              },
+              {
+                name: 'firebase-vendor',
+                test: /node_modules[/\\](@firebase|firebase)[/\\]/,
+                priority: 30,
+              },
+              {
+                name: 'recharts-vendor',
+                test: /node_modules[/\\](recharts|d3-.+|victory-vendor|@reduxjs|redux|reselect|es-toolkit)[/\\]/,
+                priority: 20,
+              },
+              {
+                name: 'lucide-vendor',
+                test: /node_modules[/\\]lucide-react[/\\]/,
+                priority: 10,
+              },
+            ],
+          },
+        },
+      },
+    },
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
